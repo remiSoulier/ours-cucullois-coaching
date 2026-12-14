@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="fr">
+<body style="margin:0;padding:24px;background:#F2F1ED;font-family:Inter,system-ui,sans-serif;color:#16181B">
+  <div style="max-width:420px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E1DC;border-radius:12px;padding:24px">
+    <p style="margin:0 0 4px;font-weight:700;font-size:16px">L'Ours Cucullois</p>
+    <p style="margin:0 0 20px;font-size:12px;color:#5F646A;text-transform:uppercase;letter-spacing:0.08em">Force athlétique</p>
+    <p style="margin:0 0 20px;font-size:15px;line-height:1.5">Voici ton lien de connexion. Il est valable 15 minutes et ne sert qu'une fois.</p>
+    <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email"
+       style="display:block;text-align:center;background:#156B3A;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:15px;padding:14px 0;border-radius:10px">Me connecter</a>
+    <p style="margin:20px 0 0;font-size:12px;color:#5F646A;line-height:1.5">Tu n'as rien demandé ? Ignore ce message, personne ne peut se connecter sans ce lien.</p>
+  </div>
+</body>
+</html>

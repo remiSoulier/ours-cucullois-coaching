@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# L'Ours Cucullois — suivi de force athlétique
 
-## Getting Started
+Remplace les Google Sheets de programmation : le coach écrit les blocs, les athlètes saisissent
+leurs séances et leurs retours depuis leur téléphone.
 
-First, run the development server:
+Stack : Next.js (TypeScript, Tailwind, PWA) · Supabase (Postgres, lien magique, règles d'accès
+dans la base) · Cloudflare R2 pour les vidéos · Vercel.
+
+## En local
+
+Prérequis : Docker et Node 24 (`.nvmrc` ; `nvm use` dans le dossier).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run db:start   # stack Supabase locale (conteneurs)
+npm run db:reset   # rejoue toutes les migrations puis supabase/seed.sql
+npm run env:local  # écrit .env.local depuis la stack locale
+npm test           # isolation entre athlètes et authentification, à faire passer avant toute mise en ligne
+npm run dev        # app sur http://127.0.0.1:3100 (boîte mail locale : http://127.0.0.1:54324)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Les scripts lancent Next et Vitest avec le Node qui exécute npm (`$npm_node_execpath`), pour ne
+jamais dépendre d'un `node` trouvé dans un `node_modules/.bin` d'un dossier parent.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Accès
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Les inscriptions libres sont fermées. Un compte n'existe que s'il est ouvert par l'administration :
 
-## Learn More
+```bash
+npm run acces -- coach "Rémi" adresse@exemple.fr
+npm run acces -- athlete "Mathis" adresse@exemple.fr
+```
 
-To learn more about Next.js, take a look at the following resources:
+La personne se connecte ensuite par lien magique (valable 15 minutes, usage unique). Le gabarit
+d'e-mail est dans `supabase/templates/lien-magique.html` : à recopier dans le tableau de bord
+Supabase de production (Authentication › Email Templates › Magic Link).
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `supabase/migrations/` : migrations versionnées, toujours additives (jamais de colonne
+  supprimée ou renommée une fois déployée).
+- `supabase/seed.sql` : les quatre athlètes et la bibliothèque d'exercices, rien d'autre.
+- `tests/isolation.test.ts` : se connecte par lien magique en athlète A et vérifie qu'il ne lit
+  ni n'écrit rien de l'athlète B ; vérifie aussi les droits du coach et d'un visiteur anonyme.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Vidéos de série
 
-## Deploy on Vercel
+Les vidéos vont directement du téléphone au stockage, par une URL signée valable 15 minutes ;
+le seau reste privé. Les clés sont rangées en `<athlete>/<serie>/<horodatage>.<ext>`, et le serveur
+refuse de signer une clé hors du préfixe de la série.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **En local** : le stockage S3 de la stack Supabase (seau `videos`, déclaré dans `supabase/config.jsonc`).
+  `npm run env:local` écrit les variables `VIDEO_S3_*`. Si le seau manque : `npx supabase seed buckets`.
+- **En production** : Cloudflare R2. Créer un seau privé, une clé API R2 limitée à ce seau, et renseigner
+  `VIDEO_S3_ENDPOINT` (`https://<account_id>.r2.cloudflarestorage.com`), `VIDEO_S3_REGION=auto`,
+  `VIDEO_S3_BUCKET`, `VIDEO_S3_ACCESS_KEY_ID`, `VIDEO_S3_SECRET_ACCESS_KEY` dans Vercel.
+  Règle CORS du seau : origine = l'URL de l'app, méthodes `PUT` et `GET`, en-tête `Content-Type`.

@@ -50,8 +50,15 @@ async function Edition({ params, searchParams }: PageProps<"/coach/bloc/[id]">) 
               {bloc.etat === "publie" ? <span className="font-medium text-vert-fonce">publié</span> : "brouillon, invisible pour l'athlète"}
             </p>
           </div>
-          <ActionsBloc blocId={bloc.id} athleteId={bloc.athlete.id} etat={bloc.etat} prenom={prenom} vides={vides} total={e.seances.length} />
+          <ActionsBloc blocId={bloc.id} nomBloc={bloc.nom} athleteId={bloc.athlete.id} etat={bloc.etat} prenom={prenom} vides={vides} total={e.seances.length} />
         </div>
+
+        {Number(sp.kg) > 0 && (
+          <p role="status" className="mb-4 rounded-[10px] border border-[#F0D7B5] bg-[#FDF3E7] px-4 py-3 text-[13px] text-[#8A4209]">
+            Bloc repris d&apos;un modèle : {Number(sp.kg)} cible{Number(sp.kg) > 1 ? "s" : ""} en kg {Number(sp.kg) > 1 ? "ont été vidées" : "a été vidée"}. Redonne-les en semaine 1 pour {prenom}, puis
+            régénère les semaines suivantes.
+          </p>
+        )}
 
         <FormulaireCadre bloc={bloc} />
 

@@ -2,10 +2,26 @@
 
 import Link from "next/link";
 import { useActionState, useState, useTransition } from "react";
-import { actionModifierCadre, actionPublier, actionSupprimerBrouillon, type Etat } from "../actions";
+import { actionEnregistrerTemplate, actionModifierCadre, actionPublier, actionSupprimerBrouillon, type Etat } from "../actions";
 import { boutonBlanc, boutonVert, champ, etiquette } from "@/components/coach/champs";
 
-export function ActionsBloc({ blocId, athleteId, etat, prenom, vides, total }: { blocId: string; athleteId: string; etat: string; prenom: string; vides: number; total: number }) {
+export function ActionsBloc({
+  blocId,
+  nomBloc,
+  athleteId,
+  etat,
+  prenom,
+  vides,
+  total,
+}: {
+  blocId: string;
+  nomBloc: string;
+  athleteId: string;
+  etat: string;
+  prenom: string;
+  vides: number;
+  total: number;
+}) {
   const [enCours, demarrer] = useTransition();
   const [msg, setMsg] = useState<Etat>({ message: null });
 
@@ -15,6 +31,12 @@ export function ActionsBloc({ blocId, athleteId, etat, prenom, vides, total }: {
       : `Publier le bloc à ${prenom} ? Il le verra tout de suite dans l'app.`;
     if (!window.confirm(avertissement)) return;
     demarrer(async () => setMsg(await actionPublier(blocId)));
+  }
+
+  function enTemplate() {
+    const nom = window.prompt("Nom du template (les cibles en kg n'y sont pas gardées) :", nomBloc);
+    if (nom === null) return;
+    demarrer(async () => setMsg(await actionEnregistrerTemplate(blocId, nom)));
   }
 
   function supprimer() {
@@ -28,6 +50,12 @@ export function ActionsBloc({ blocId, athleteId, etat, prenom, vides, total }: {
         <Link href={`/coach/athlete/${athleteId}?bloc=${blocId}`} className={boutonBlanc}>
           Voir la grille
         </Link>
+        <Link href={`/coach/nouveau-bloc?source=bloc:${blocId}`} className={boutonBlanc}>
+          Dupliquer
+        </Link>
+        <button type="button" onClick={enTemplate} disabled={enCours || total === vides} className={boutonBlanc}>
+          Enregistrer comme template
+        </button>
         {etat === "brouillon" && (
           <>
             <button type="button" onClick={supprimer} disabled={enCours} className={`${boutonBlanc} text-alerte`}>

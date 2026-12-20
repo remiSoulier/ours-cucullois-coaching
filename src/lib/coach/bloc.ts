@@ -1,12 +1,13 @@
 /**
- * Création et écriture d'un bloc par le coach. Tout se saisit à la main, semaine par semaine :
- * pas de génération ni de copie au lot 1. Sans dépendance à Next, pour que les tests (et plus
+ * Création et écriture d'un bloc par le coach. La semaine 1 se saisit à la main ; au lot 2, ses
+ * incréments génèrent les semaines suivantes, qui restent modifiables une par une. Sans dépendance à Next, pour que les tests (et plus
  * tard un serveur MCP) appellent le même code.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ajouterJours } from "@/lib/dates";
+import type { CibleType } from "@/lib/cible";
 import { premier, regrouper, type GroupeBrut, type Groupe } from "@/lib/athlete/donnees";
-import { ecrireLigne, lireLigne } from "@/lib/coach/format";
+import { cibleEnSemaine, ecrireIncrements, ecrireLigne, lireIncrements, lireLigne, type Pas } from "@/lib/coach/format";
 
 export class SaisieInvalide extends Error {}
 
@@ -92,31 +93,102 @@ export async function supprimerBrouillon(sb: SupabaseClient, blocId: string) {
 // Une séance : lignes d'exercice, telles que le coach les saisit
 // ---------------------------------------------------------------------------
 
-export type LigneSaisie = { exerciceId: string; format: string; cibles: string; consigne?: string | null };
+export type LigneSaisie = { exerciceId: string; format: string; cibles: string; consigne?: string | null; increments?: string | null };
 
-/** Lignes → groupes ordonnés. Lève SaisieInvalide avec le numéro de ligne fautive. */
-export function lignesEnGroupes(lignes: LigneSaisie[]) {
-  const groupes: { exercice_id: string; ordre: number; nb_series: number; reps: number; cible_type: string; cible_valeur: number | null; consigne: string | null }[] = [];
+/** Un groupe prêt pour ecrire_seances. `pas` : incrément par semaine (semaines 2 à n), ou null. */
+export type GroupeEcrit = { exercice_id: string; ordre: number; nb_series: number; reps: number; cible_type: CibleType; cible_valeur: number | null; consigne: string | null; pas: Pas; ligne: number };
+
+/**
+ * Lignes → groupes ordonnés, avec leurs incréments. Lève SaisieInvalide avec le numéro de ligne
+ * fautive. Avec des incréments, chaque semaine générée est vérifiée dès maintenant (RPE ≤ 10…).
+ */
+export function lignesEnGroupes(lignes: LigneSaisie[], nbSemaines = 1): GroupeEcrit[] {
+  const groupes: GroupeEcrit[] = [];
   lignes.forEach((l, i) => {
     if (!l.exerciceId) throw new SaisieInvalide(`Ligne ${i + 1} : choisis un exercice.`);
     const lu = lireLigne(l.format, l.cibles);
     if (!lu.ok) throw new SaisieInvalide(`Ligne ${i + 1} : ${lu.message}`);
-    for (const g of lu.valeur) {
-      groupes.push({ exercice_id: l.exerciceId, ordre: groupes.length + 1, ...g, consigne: l.consigne?.trim() || null });
-    }
+    const inc = lireIncrements(l.increments ?? "", lu.valeur, nbSemaines);
+    if (!inc.ok) throw new SaisieInvalide(`Ligne ${i + 1} : ${inc.message}`);
+    lu.valeur.forEach((g, j) => {
+      for (let w = 2; w <= nbSemaines; w++) {
+        const c = cibleEnSemaine(g, inc.valeur[j], w);
+        if (!c.ok) throw new SaisieInvalide(`Ligne ${i + 1} : ${c.message}`);
+      }
+      groupes.push({ exercice_id: l.exerciceId, ordre: groupes.length + 1, ...g, consigne: l.consigne?.trim() || null, pas: inc.valeur[j], ligne: i + 1 });
+    });
   });
   return groupes;
 }
 
-/** Remplace la prescription d'une séance, en une transaction. Refusé si l'athlète a déjà saisi. */
-export async function enregistrerPrescription(sb: SupabaseClient, seanceId: string, nom: string | null, lignes: LigneSaisie[]) {
-  const groupes = lignesEnGroupes(lignes);
-  const { error } = await sb.rpc("remplacer_prescription", { p_seance: seanceId, p_nom: nom ?? "", p_groupes: groupes });
-  if (error) {
-    if (error.code === "23514" && /déjà saisi/.test(error.message)) throw new SaisieInvalide("L'athlète a déjà saisi des séries dans cette séance : sa prescription ne change plus.");
-    if (error.code === "P0002") throw new SaisieInvalide("Séance introuvable.");
-    throw error;
+/** Les groupes d'une semaine générée : mêmes séries et consignes, cibles avancées, sans règle. */
+export function groupesEnSemaine(groupes: GroupeEcrit[], semaine: number) {
+  return groupes.map((g) => {
+    const c = cibleEnSemaine(g, g.pas, semaine);
+    if (!c.ok) throw new SaisieInvalide(`Ligne ${g.ligne} : ${c.message}`);
+    return { ...g, cible_valeur: c.valeur, pas: null };
+  });
+}
+
+function versBase(groupes: GroupeEcrit[]) {
+  return groupes.map((g) => ({
+    exercice_id: g.exercice_id,
+    ordre: g.ordre,
+    nb_series: g.nb_series,
+    reps: g.reps,
+    cible_type: g.cible_type,
+    cible_valeur: g.cible_valeur,
+    consigne: g.consigne,
+    regles: (g.pas ?? []).map((increment, k) => ({ semaine: k + 2, increment })),
+  }));
+}
+
+export type ResultatEnregistrement = { generees: number[]; laissees: number[] };
+
+/**
+ * Écrit la prescription d'une séance, en une transaction. Refusé si l'athlète y a déjà saisi.
+ * En semaine 1, `generer` écrit aussi la même séance des semaines 2 à n depuis les incréments ;
+ * une séance que l'athlète a déjà commencée est laissée telle quelle (`laissees`).
+ */
+export async function enregistrerPrescription(sb: SupabaseClient, seanceId: string, nom: string | null, lignes: LigneSaisie[], options: { generer?: boolean } = {}): Promise<ResultatEnregistrement> {
+  const { data: seance, error } = await sb.from("seance").select("id, bloc_id, semaine, numero, bloc:bloc_id (nb_semaines)").eq("id", seanceId).maybeSingle();
+  if (error) throw error;
+  if (!seance) throw new SaisieInvalide("Séance introuvable.");
+  const nbSemaines = (premier(seance.bloc) as { nb_semaines: number }).nb_semaines;
+  const avecIncrements = lignes.some((l) => (l.increments ?? "").trim() && !/^(aucun|0|-|—)$/i.test((l.increments ?? "").trim()));
+  if (seance.semaine !== 1 && (avecIncrements || options.generer)) throw new SaisieInvalide("Les incréments se donnent en semaine 1.");
+
+  const groupes = lignesEnGroupes(lignes, nbSemaines);
+  const envoi = [{ seance_id: seanceId, nom: nom ?? "", groupes: versBase(groupes) }];
+  const resultat: ResultatEnregistrement = { generees: [], laissees: [] };
+
+  if (options.generer) {
+    const { data: suivantes, error: e2 } = await sb
+      .from("seance")
+      .select("id, semaine, groupes:groupe_series (series:serie_realisee (id))")
+      .eq("bloc_id", seance.bloc_id)
+      .eq("numero", seance.numero)
+      .gt("semaine", 1)
+      .order("semaine");
+    if (e2) throw e2;
+    for (const s of suivantes ?? []) {
+      const commencee = (s.groupes ?? []).some((g: { series: unknown[] }) => g.series.length > 0);
+      if (commencee) {
+        resultat.laissees.push(s.semaine);
+        continue;
+      }
+      envoi.push({ seance_id: s.id, nom: nom ?? "", groupes: versBase(groupesEnSemaine(groupes, s.semaine)) });
+      resultat.generees.push(s.semaine);
+    }
   }
+
+  const { error: e3 } = await sb.rpc("ecrire_seances", { p_seances: envoi });
+  if (e3) {
+    if (e3.code === "23514" && /déjà saisi/.test(e3.message)) throw new SaisieInvalide("L'athlète a déjà saisi des séries dans cette séance : sa prescription ne change plus.");
+    if (e3.code === "P0002") throw new SaisieInvalide("Séance introuvable.");
+    throw e3;
+  }
+  return resultat;
 }
 
 /** Ce qu'il faut pour l'écran d'édition : le bloc, ses séances, la séance ouverte en lignes. */
@@ -161,6 +233,19 @@ export async function chargerEdition(sb: SupabaseClient, blocId: string, semaine
   });
   const ouverte = parSeance.find((s) => s.semaine === w && s.numero === n) ?? null;
 
+  // Incréments de la séance ouverte : posés sur ses groupes, une ligne par semaine générée.
+  const idsOuverte = (ouverte?.exercices ?? []).flatMap((e) => e.groupes.map((g: Groupe) => g.id));
+  const pasParGroupe = new Map<string, number[]>();
+  if (idsOuverte.length) {
+    const { data: regles, error: e4 } = await sb.from("regle_progression").select("groupe_series_id, semaine, increment").in("groupe_series_id", idsOuverte);
+    if (e4) throw e4;
+    for (const r of regles ?? []) {
+      const pas = pasParGroupe.get(r.groupe_series_id) ?? Array.from({ length: Math.max(bloc.nb_semaines - 1, 0) }, () => 0);
+      if (r.semaine >= 2 && r.semaine <= bloc.nb_semaines) pas[r.semaine - 2] = Number(r.increment);
+      pasParGroupe.set(r.groupe_series_id, pas);
+    }
+  }
+
   return {
     bloc: { ...bloc, athlete: premier(bloc.athlete) as { id: string; nom: string } },
     semaine: w,
@@ -175,7 +260,8 @@ export async function chargerEdition(sb: SupabaseClient, blocId: string, semaine
         // Consigne propre à la séance seulement si elle diffère de celle de la bibliothèque.
         const consigneLib = (exercices ?? []).find((x) => x.id === e.exerciceId)?.consigne_defaut ?? null;
         const consigne = e.consigne && e.consigne !== consigneLib ? e.consigne : "";
-        return { exerciceId: e.exerciceId, ...ecrireLigne(e.groupes), consigne };
+        const pas: Pas[] = e.groupes.map((g: Groupe) => pasParGroupe.get(g.id) ?? null);
+        return { exerciceId: e.exerciceId, ...ecrireLigne(e.groupes), consigne, increments: ecrireIncrements(e.groupes, pas) };
       }),
     },
     /** La même séance (numéro) dans les autres semaines, pour l'aperçu. */

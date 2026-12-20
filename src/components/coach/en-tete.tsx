@@ -11,8 +11,14 @@ function initiales(nom: string): string {
     .join("");
 }
 
-/** En-tête grand écran du coach. Le lot 1 n'a qu'une rubrique : les athlètes. */
-export function EnTeteCoach({ nom }: { nom: string | null }) {
+const RUBRIQUES = [
+  { cle: "athletes", libelle: "Athlètes", href: "/coach" },
+  { cle: "bibliotheque", libelle: "Bibliothèque", href: "/coach/bibliotheque" },
+  { cle: "templates", libelle: "Templates", href: "/coach/templates" },
+] as const;
+
+/** En-tête grand écran du coach. */
+export function EnTeteCoach({ nom, actif = "athletes" }: { nom: string | null; actif?: (typeof RUBRIQUES)[number]["cle"] }) {
   return (
     <header className="flex h-16 items-center gap-5 border-b border-bord bg-surface px-8">
       <Link href="/coach" className="flex items-center gap-2.5 text-encre">
@@ -23,9 +29,16 @@ export function EnTeteCoach({ nom }: { nom: string | null }) {
         </div>
       </Link>
       <nav className="flex flex-1 gap-0.5">
-        <Link href="/coach" className="rounded-[7px] bg-fond px-3 py-[7px] text-sm font-medium text-encre">
-          Athlètes
-        </Link>
+        {RUBRIQUES.map((r) => (
+          <Link
+            key={r.cle}
+            href={r.href}
+            aria-current={r.cle === actif ? "page" : undefined}
+            className={`rounded-[7px] px-3 py-[7px] text-sm font-medium ${r.cle === actif ? "bg-fond text-encre" : "text-gris hover:text-encre"}`}
+          >
+            {r.libelle}
+          </Link>
+        ))}
       </nav>
       {nom && (
         <div className="flex items-center gap-2.5">

@@ -75,6 +75,9 @@ function ContenuGrille({ g, jour }: { g: Grille & { bloc: NonNullable<Grille["bl
           <Link href={`/coach/nouveau-bloc?athlete=${g.athlete.id}`} className="rounded-lg border border-bord-champ bg-surface px-3.5 py-[9px] text-[13px] font-medium text-encre hover:bg-fond">
             Nouveau bloc
           </Link>
+          <Link href={`/coach/nouveau-bloc?source=bloc:${bloc.id}`} className="rounded-lg border border-bord-champ bg-surface px-3.5 py-[9px] text-[13px] font-medium text-encre hover:bg-fond">
+            Dupliquer
+          </Link>
           <Link
             href={`/coach/bloc/${bloc.id}?semaine=${Math.max(enCours + 1, 1)}&seance=${g.numero}`}
             className="rounded-lg border border-encre bg-encre px-3.5 py-[9px] text-[13px] font-semibold text-white"

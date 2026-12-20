@@ -11,7 +11,8 @@
     "db:reset": "supabase db reset",
     "db:start": "supabase start",
     "env:local": "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY --override-name api.storage_s3_url=VIDEO_S3_ENDPOINT --override-name storage.s3_access_key_id=VIDEO_S3_ACCESS_KEY_ID --override-name storage.s3_secret_access_key=VIDEO_S3_SECRET_ACCESS_KEY --override-name storage.s3_region=VIDEO_S3_REGION > .env.local && echo VIDEO_S3_BUCKET=videos >> .env.local",
-    "acces": "\"$npm_node_execpath\" --env-file=.env.local scripts/acces.ts"
+    "acces": "\"$npm_node_execpath\" --env-file=.env.local scripts/acces.ts",
+    "chrono": "\"$npm_node_execpath\" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file=.env.local scripts/chrono.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
